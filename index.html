@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prop Firm Position Sizer</title>
+<meta name="description" content="Calculate position sizes for prop firm evaluations — MNQ, MES, MYM, FDXM">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📐</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0c0f14; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+  #root { min-height: 100vh; }
+  input[type=range] { height: 6px; }
+  input[type=number]::-webkit-inner-spin-button { opacity: 1; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const instrumentData = {
+  MNQ: { name: "Micro Nasdaq-100", dollarPerPoint: 2, tickSize: 0.25, tickValue: 0.50, typicalRange: [10, 30], color: "#3b82f6", stopMin: 5, stopMax: 40, stopStep: 1, defaultStop: 20 },
+  MES: { name: "Micro S&P 500", dollarPerPoint: 5, tickSize: 0.25, tickValue: 1.25, typicalRange: [5, 15], color: "#22c55e", stopMin: 3, stopMax: 25, stopStep: 1, defaultStop: 10 },
+  MYM: { name: "Micro Dow", dollarPerPoint: 0.50, tickSize: 1, tickValue: 0.50, typicalRange: [80, 250], color: "#f59e0b", stopMin: 50, stopMax: 300, stopStep: 10, defaultStop: 150 },
+  FDXM: { name: "Micro DAX", dollarPerPoint: 1.09, tickSize: 1, tickValue: 1.09, typicalRange: [15, 40], color: "#a855f7", stopMin: 5, stopMax: 80, stopStep: 1, defaultStop: 25, note: "€1/pt ≈ $1.09" },
+};
+
+function App() {
+  const [instrument, setInstrument] = useState("MNQ");
+  const [stopPoints, setStopPoints] = useState(20);
+  const [riskPerTrade, setRiskPerTrade] = useState(300);
+  const [manualContracts, setManualContracts] = useState(null);
+
+  const [profitTarget, setProfitTarget] = useState(3000);
+  const [maxDrawdown, setMaxDrawdown] = useState(2000);
+  const [consistencyPct, setConsistencyPct] = useState(50);
+  const [maxContracts, setMaxContracts] = useState(60);
+  const [editingRules, setEditingRules] = useState(false);
+
+  const inst = instrumentData[instrument];
+  const autoContracts = Math.floor(riskPerTrade / (stopPoints * inst.dollarPerPoint));
+  const isManual = manualContracts !== null;
+  const rawContracts = isManual ? manualContracts : autoContracts;
+  const cappedContracts = Math.min(Math.max(rawContracts, 0), maxContracts);
+  const actualRisk = cappedContracts * stopPoints * inst.dollarPerPoint;
+  const reward2to1 = actualRisk * 2;
+  const consecutiveLosses = actualRisk > 0 ? Math.floor(maxDrawdown / actualRisk) : 99;
+  const magicNumber = Math.round(riskPerTrade / inst.dollarPerPoint);
+
+  useEffect(() => { setManualContracts(null); }, [instrument, stopPoints, riskPerTrade]);
+
+  const adjustContracts = (delta) => {
+    const base = isManual ? manualContracts : autoContracts;
+    setManualContracts(Math.min(Math.max(base + delta, 1), maxContracts));
+  };
+
+  const applyPreset = (p) => {
+    setProfitTarget(p.target); setMaxDrawdown(p.dd); setConsistencyPct(p.cons);
+    setMaxContracts(p.contracts); setEditingRules(false); setManualContracts(null);
+  };
+
+  const s = {
+    page: { fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", background: "#0c0f14", color: "#e2e5ea", minHeight: "100vh", padding: "clamp(0.75rem, 3vw, 1.5rem)" },
+    wrap: { maxWidth: 760, margin: "0 auto" },
+    dim: { color: "#7a8194" },
+    mono: { fontFamily: "'SF Mono', 'Cascadia Code', 'Consolas', monospace" },
+    card: { background: "#141820", border: "1px solid #252b38", borderRadius: 8 },
+    label: { fontSize: "0.65rem", color: "#7a8194", textTransform: "uppercase", letterSpacing: "0.08em" },
+    sectionLabel: { fontSize: "0.75rem", color: "#7a8194", textTransform: "uppercase", letterSpacing: "0.08em" },
+  };
+
+  const RuleCard = ({ label, value, sub, editable, onChange, prefix = "$", step = 100, min = 0, max = 100000 }) => (
+    <div style={{ ...s.card, border: editingRules && editable ? "1px solid #3b82f640" : "1px solid #252b38", padding: "0.85rem", textAlign: "center" }}>
+      <div style={s.label}>{label}</div>
+      {editingRules && editable ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.25rem", marginTop: "0.3rem" }}>
+          <span style={{ fontSize: "0.85rem", ...s.dim }}>{prefix}</span>
+          <input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} step={step} min={min} max={max}
+            style={{ width: "4.5rem", background: "#0c0f14", border: "1px solid #3b82f6", borderRadius: 4, color: "#e2e5ea", fontSize: "1rem", fontWeight: 700, textAlign: "center", padding: "0.25rem", outline: "none", ...s.mono }} />
+        </div>
+      ) : (
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, marginTop: "0.3rem" }}>{prefix}{typeof value === "number" ? value.toLocaleString() : value}</div>
+      )}
+      <div style={{ fontSize: "0.7rem", ...s.dim, marginTop: "0.15rem" }}>{sub}</div>
+    </div>
+  );
+
+  const StepBtn = ({ children, onClick, disabled }) => (
+    <button onClick={onClick} disabled={disabled}
+      style={{ width: 36, height: 36, borderRadius: 8, border: "1px solid #252b38", background: disabled ? "#0c0f14" : "#1a1f2a", color: disabled ? "#333" : "#e2e5ea", fontSize: "1.1rem", fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {children}
+    </button>
+  );
+
+  const Alert = ({ color, children }) => (
+    <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", background: `${color}18`, borderLeft: `3px solid ${color}`, borderRadius: "0 6px 6px 0", fontSize: "0.82rem" }}>
+      {children}
+    </div>
+  );
+
+  const risk = actualRisk;
+  const reward = risk * 2;
+  const perTenTrades = (6 * reward) - (4 * risk);
+  const avgPerTrade = perTenTrades / 10;
+  const daysEst = avgPerTrade > 0 ? Math.ceil(profitTarget / avgPerTrade) : 999;
+  const maxSingleDayAllowed = profitTarget * (consistencyPct / 100);
+
+  return (
+    <div style={s.page}>
+      <div style={s.wrap}>
+
+        {/* Header */}
+        <div style={{ borderBottom: "1px solid #252b38", paddingBottom: "1.25rem", marginBottom: "1.5rem" }}>
+          <h1 style={{ fontSize: "clamp(1.1rem, 4vw, 1.4rem)", fontWeight: 700, letterSpacing: "-0.02em" }}>Prop Firm Eval — Position Sizer</h1>
+          <p style={{ ...s.dim, fontSize: "0.85rem", marginTop: "0.35rem" }}>Calculate position sizes for any prop firm evaluation.</p>
+        </div>
+
+        {/* Account Rules */}
+        <div style={{ marginBottom: "1.75rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+            <span style={s.sectionLabel}>Account Rules</span>
+            <button onClick={() => setEditingRules(!editingRules)}
+              style={{ background: editingRules ? "#3b82f6" : "transparent", border: `1px solid ${editingRules ? "#3b82f6" : "#252b38"}`, borderRadius: 6, color: editingRules ? "#fff" : "#7a8194", fontSize: "0.72rem", padding: "0.3rem 0.75rem", cursor: "pointer" }}>
+              {editingRules ? "✓ Done" : "✎ Edit"}
+            </button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem" }}>
+            <RuleCard label="Profit Target" value={profitTarget} sub={`${((profitTarget/50000)*100).toFixed(1)}% of 50k`} editable onChange={setProfitTarget} step={500} />
+            <RuleCard label="Max Drawdown" value={maxDrawdown} sub="EOD trailing" editable onChange={setMaxDrawdown} step={250} />
+            <RuleCard label="Consistency" value={consistencyPct} sub="max single day %" editable onChange={setConsistencyPct} prefix="" step={5} min={10} max={100} />
+            <RuleCard label="Max Micros" value={maxContracts} sub="contract limit" editable onChange={setMaxContracts} prefix="" step={5} min={1} max={200} />
+          </div>
+        </div>
+
+        {/* Instruments */}
+        <div style={{ marginBottom: "1.25rem" }}>
+          <label style={{ ...s.sectionLabel, display: "block", marginBottom: "0.5rem" }}>Instrument</label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: "0.5rem" }}>
+            {Object.entries(instrumentData).map(([key, val]) => (
+              <button key={key} onClick={() => { setInstrument(key); setStopPoints(val.defaultStop); setManualContracts(null); }}
+                style={{ padding: "0.7rem 0.5rem", border: instrument === key ? `2px solid ${val.color}` : "1px solid #252b38", borderRadius: 8, background: instrument === key ? `${val.color}15` : "#141820", color: instrument === key ? val.color : "#7a8194", cursor: "pointer", textAlign: "center" }}>
+                <div style={{ ...s.mono, fontSize: "1rem", fontWeight: 600 }}>{key}</div>
+                <div style={{ fontSize: "0.65rem", marginTop: "0.15rem" }}>{val.note || `$${val.dollarPerPoint}/pt`}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Sliders */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
+          <div style={{ ...s.card, padding: "1rem" }}>
+            <label style={s.label}>Stop Loss (points)</label>
+            <div style={{ fontSize: "1.4rem", fontWeight: 700, ...s.mono, margin: "0.3rem 0" }}>
+              {stopPoints} <span style={{ fontSize: "0.75rem", ...s.dim }}>pts</span>
+              <span style={{ fontSize: "0.75rem", ...s.dim, marginLeft: "0.5rem" }}>= ${(stopPoints * inst.dollarPerPoint).toFixed(2)}/ct</span>
+            </div>
+            <input type="range" min={inst.stopMin} max={inst.stopMax} step={inst.stopStep} value={stopPoints} onChange={(e) => setStopPoints(Number(e.target.value))} style={{ width: "100%", accentColor: inst.color }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", ...s.dim }}>
+              <span>Tight</span><span>Typical: {inst.typicalRange[0]}–{inst.typicalRange[1]}</span><span>Wide</span>
+            </div>
+          </div>
+          <div style={{ ...s.card, padding: "1rem" }}>
+            <label style={s.label}>Risk Per Trade ($)</label>
+            <div style={{ fontSize: "1.4rem", fontWeight: 700, ...s.mono, margin: "0.3rem 0" }}>
+              ${riskPerTrade}
+              <span style={{ fontSize: "0.75rem", ...s.dim, marginLeft: "0.5rem" }}>{((riskPerTrade / maxDrawdown) * 100).toFixed(0)}% of DD</span>
+            </div>
+            <input type="range" min={50} max={800} step={25} value={riskPerTrade} onChange={(e) => setRiskPerTrade(Number(e.target.value))} style={{ width: "100%", accentColor: inst.color }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", ...s.dim }}>
+              <span>Conservative</span><span></span><span>Aggressive</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Results */}
+        <div style={{ ...s.card, border: `2px solid ${inst.color}40`, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <div style={{ ...s.sectionLabel, marginBottom: "1rem" }}>Position Sizing Result</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem", marginBottom: "1.25rem" }}>
+
+            <div style={{ textAlign: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem" }}>
+                <StepBtn onClick={() => adjustContracts(-1)} disabled={cappedContracts <= 1}>−</StepBtn>
+                <div style={{ fontSize: "2rem", fontWeight: 700, color: inst.color, ...s.mono, minWidth: "2.5rem" }}>{cappedContracts}</div>
+                <StepBtn onClick={() => adjustContracts(1)} disabled={cappedContracts >= maxContracts}>+</StepBtn>
+              </div>
+              <div style={{ fontSize: "0.75rem", ...s.dim, marginTop: "0.15rem" }}>contracts</div>
+              {isManual ? (
+                <button onClick={() => setManualContracts(null)}
+                  style={{ marginTop: "0.3rem", background: "none", border: "1px solid #252b38", borderRadius: 4, color: "#7a8194", fontSize: "0.6rem", padding: "0.15rem 0.5rem", cursor: "pointer" }}>
+                  ↺ auto ({autoContracts})
+                </button>
+              ) : <div style={{ fontSize: "0.6rem", color: "#3b82f680", marginTop: "0.3rem" }}>auto</div>}
+            </div>
+
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 700, color: "#ef4444", ...s.mono }}>${Math.round(actualRisk)}</div>
+              <div style={{ fontSize: "0.75rem", ...s.dim }}>actual risk</div>
+              {isManual && actualRisk > riskPerTrade && <div style={{ fontSize: "0.6rem", color: "#ef4444", marginTop: "0.3rem" }}>⚠ exceeds budget</div>}
+            </div>
+
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 700, color: "#22c55e", ...s.mono }}>${Math.round(reward2to1)}</div>
+              <div style={{ fontSize: "0.75rem", ...s.dim }}>2:1 reward</div>
+            </div>
+          </div>
+
+          {/* Survival */}
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "0.35rem" }}>
+              <span style={s.dim}>Consecutive losses before bust</span>
+              <span style={{ fontWeight: 700, ...s.mono, color: consecutiveLosses >= 6 ? "#22c55e" : consecutiveLosses >= 4 ? "#f59e0b" : "#ef4444" }}>{consecutiveLosses}</span>
+            </div>
+            <div style={{ width: "100%", height: 8, background: "#252b38", borderRadius: 4, overflow: "hidden" }}>
+              <div style={{ width: `${Math.min(100, (consecutiveLosses / 10) * 100)}%`, height: "100%", borderRadius: 4, transition: "all 0.3s", background: consecutiveLosses >= 6 ? "#22c55e" : consecutiveLosses >= 4 ? "#f59e0b" : "#ef4444" }} />
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.6rem", ...s.dim, marginTop: "0.2rem" }}>
+              <span>☠️ 1-3</span><span>⚠️ 4-5</span><span>✅ 6+</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Mental Math */}
+        <div style={{ ...s.card, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <div style={{ ...s.sectionLabel, marginBottom: "1rem" }}>🧮 Quick Mental Math</div>
+          <div style={{ background: "#0c0f14", borderRadius: 8, padding: "1rem", ...s.mono, fontSize: "clamp(0.95rem, 3vw, 1.15rem)", textAlign: "center", color: inst.color, fontWeight: 600 }}>
+            {magicNumber} ÷ range = contracts
+          </div>
+          <div style={{ textAlign: "center", marginTop: "0.5rem", fontSize: "0.78rem", ...s.dim }}>
+            ${riskPerTrade} ÷ ${inst.dollarPerPoint}/pt = <strong style={{ color: inst.color }}>{magicNumber}</strong>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0.5rem", marginTop: "1rem" }}>
+            {[Math.round(inst.typicalRange[0] * 0.75), inst.typicalRange[0], Math.round((inst.typicalRange[0] + inst.typicalRange[1]) / 2), inst.typicalRange[1]].map((r) => (
+              <div key={r} style={{ background: "#0c0f14", border: "1px solid #252b38", borderRadius: 6, padding: "0.5rem", textAlign: "center" }}>
+                <div style={{ fontSize: "0.65rem", ...s.dim }}>{r}pt</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, ...s.mono }}>{Math.floor(magicNumber / r)}</div>
+                <div style={{ fontSize: "0.6rem", ...s.dim }}>ct</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Scenario */}
+        <div style={{ ...s.card, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <div style={{ ...s.sectionLabel, marginBottom: "1rem" }}>Scenario: 60% WR · 2:1 R:R · 1/day</div>
+          {risk === 0 ? <div style={s.dim}>Adjust parameters above</div> : (
+            <div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem" }}>
+                <div style={{ textAlign: "center", padding: "0.75rem", background: "#0c0f14", borderRadius: 8 }}>
+                  <div style={{ fontSize: "0.65rem", ...s.dim, textTransform: "uppercase" }}>Per 10 trades</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, color: perTenTrades > 0 ? "#22c55e" : "#ef4444", ...s.mono }}>{perTenTrades > 0 ? "+" : ""}${Math.round(perTenTrades).toLocaleString()}</div>
+                  <div style={{ fontSize: "0.6rem", ...s.dim }}>6W×${Math.round(reward)} − 4L×${Math.round(risk)}</div>
+                </div>
+                <div style={{ textAlign: "center", padding: "0.75rem", background: "#0c0f14", borderRadius: 8 }}>
+                  <div style={{ fontSize: "0.65rem", ...s.dim, textTransform: "uppercase" }}>Est. days</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, color: inst.color, ...s.mono }}>~{daysEst}</div>
+                  <div style={{ fontSize: "0.6rem", ...s.dim }}>at 1 trade/day</div>
+                </div>
+                <div style={{ textAlign: "center", padding: "0.75rem", background: "#0c0f14", borderRadius: 8 }}>
+                  <div style={{ fontSize: "0.65rem", ...s.dim, textTransform: "uppercase" }}>Max single day</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "#f59e0b", ...s.mono }}>${Math.round(maxSingleDayAllowed).toLocaleString()}</div>
+                  <div style={{ fontSize: "0.6rem", ...s.dim }}>{consistencyPct}% rule</div>
+                </div>
+              </div>
+              {reward > maxSingleDayAllowed && consistencyPct < 100 && (
+                <Alert color="#f59e0b"><strong style={{ color: "#f59e0b" }}>Consistency:</strong> 2:1 win (${Math.round(reward)}) exceeds cap. Need ${Math.round(reward / (consistencyPct / 100)).toLocaleString()} total to clear.</Alert>
+              )}
+              {consecutiveLosses < 4 && <Alert color="#ef4444"><strong style={{ color: "#ef4444" }}>Too aggressive.</strong> {consecutiveLosses} losses = bust. Size down.</Alert>}
+              {consecutiveLosses >= 4 && consecutiveLosses < 6 && <Alert color="#f59e0b"><strong style={{ color: "#f59e0b" }}>Tight.</strong> 4–5 loss streak eats most of drawdown.</Alert>}
+              {consecutiveLosses >= 6 && <Alert color="#22c55e"><strong style={{ color: "#22c55e" }}>Solid.</strong> Room to absorb losing streaks. Patience wins.</Alert>}
+            </div>
+          )}
+        </div>
+
+        {/* Presets */}
+        <div style={{ ...s.card, padding: "1.25rem", marginBottom: "1.5rem" }}>
+          <div style={{ ...s.sectionLabel, marginBottom: "0.75rem" }}>Quick Presets</div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            {[
+              { label: "TPT 50k", target: 3000, dd: 2000, cons: 50, contracts: 60 },
+              { label: "TPT 25k", target: 1500, dd: 1500, cons: 50, contracts: 30 },
+              { label: "TPT 100k", target: 6000, dd: 3000, cons: 50, contracts: 120 },
+              { label: "Apex 50k", target: 3000, dd: 2500, cons: 100, contracts: 60 },
+              { label: "Topstep 50k", target: 3000, dd: 2000, cons: 50, contracts: 60 },
+            ].map((p) => (
+              <button key={p.label} onClick={() => applyPreset(p)}
+                style={{ background: "#0c0f14", border: "1px solid #252b38", borderRadius: 6, color: "#7a8194", fontSize: "0.72rem", padding: "0.4rem 0.75rem", cursor: "pointer" }}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", ...s.dim, fontSize: "0.7rem", marginTop: "2rem", paddingTop: "1rem", borderTop: "1px solid #252b38" }}>
+          Prop Firm Position Sizer · Not financial advice
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
